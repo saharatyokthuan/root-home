@@ -1,4 +1,4 @@
-const CACHE_NAME = 'timeplan-v1';
+const CACHE_NAME = 'timeplan-v2';
 const ASSETS = [
   './index.html',
   './css/style.css',
@@ -26,16 +26,25 @@ self.addEventListener('activate', event => {
 });
 
 self.addEventListener('fetch', event => {
+  const req = event.request;
+  // network-first so a deploy reaches an already-installed PWA; cache is the offline fallback
+  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+
   event.respondWith(
-    caches.match(event.request)
+    fetch(req)
       .then(response => {
+        if (response.ok) {
+          const copy = response.clone();
+          event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.put(req, copy)));
+        }
+        return response;
+      })
+      .catch(() => caches.match(req).then(response => {
         if (response) return response;
         // navigation requests offline → fallback to app shell (index.html)
-        if (event.request.mode === 'navigate') {
-          return caches.match('./index.html');
-        }
+        if (req.mode === 'navigate') return caches.match('./index.html');
         // asset requests offline → fail gracefully, do not return HTML
         return new Response('', { status: 404, statusText: 'Not Found' });
-      })
+      }))
   );
 });
